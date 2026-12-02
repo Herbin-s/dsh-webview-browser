@@ -1,65 +1,76 @@
-# DSH 插件模板
+# dsh-webview-browser
 
-这个模板将一个设置页挂到 DeepSeek Harness（DSH）的设置菜单。示例允许修改显示名称、切换状态提示，再把设置保存到当前宿主进程。重启后会恢复初始值。
+DeepSeek Harness（DSH）插件：在 Host 侧托管持久化的 `Bun.WebView` 浏览器实例，为 Agent 提供网页交互工具，并在 DSH 右侧栏提供实时截图预览、运行模式切换、Chrome 快照同步、真实窗口人工接管与操作时间线。
 
-## 开始开发
+- **技术栈**：
+  - **Host / Worker 逻辑层**：[Effect](https://effect.website/)（`Scope` + `acquireRelease` 生命周期管理、per-session `Semaphore(1)` 串行化队列、`Data.TaggedError` 错误模型、`PubSub` 事件扇出）
+  - **浏览器内核**：独立 Bun Worker 子进程托管 `Bun.WebView`（自动跳过 DSH 的 Bun AOT 宿主二进制，跨 Web / macOS Swift Shell / 局域网客户端一致工作）
+  - **Client 右侧栏 UI**：[UI SDK](https://ui-sdk.dev/)（`@ui-sdk/react` + `@ui-sdk/core`，对接 DSH `0.2.3+` 共享 React 19 与 `--dsw-*` 主题变量）
 
-在 GitHub 点击 **Use this template → Create a new repository** 创建自己的仓库。克隆并进入新仓库，再执行后面的工具链安装步骤。
+## 核心能力
 
-```sh
-git clone https://github.com/YOUR_ACCOUNT/YOUR_REPO.git
-cd YOUR_REPO
-```
+### 1. Agent 浏览器工具（11 个）
 
-新仓库的初始包名是 `dsh-example-settings`。如果要在同一个 DSH profile 安装多份，请按下文为每一份设置不同的包名。
+- 导航与页面状态：`webview_open`、`webview_history`（后退 / 前进 / 刷新）、`webview_resize`、`webview_close`
+- 页面交互：`webview_click`（CSS 选择器或视口坐标）、`webview_type`、`webview_press`、`webview_scroll`（像素偏移或元素定位）
+- 检查与观测：`webview_inspect`（视口/滚动指标、可见交互元素及坐标提示、正文摘要）、`webview_evaluate`、`webview_screenshot`（支持视口与 Chrome CDP 整页截图、可选保存文件并附加图片给多模态模型）
 
-使用 Node.js 24.9 或更高版本及 DSH 0.2.2-rc.3。构建固定使用 Bun 1.4.4-canary.1，完整修订为 `963452075e9d7e2a47a482f297143af5ed4f76c0`。以下命令将它装到单独的工具链目录。
+### 2. 右侧栏运行模式（热切换并自动持久化）
 
-```sh
-npm install --prefix "$HOME/.local/share/dsh-plugin-toolchain" --no-save --no-audit --no-fund bun@1.4.3-canary.20261021.1
-export PATH="$HOME/.local/share/dsh-plugin-toolchain/node_modules/.bin:$PATH"
-bun run toolchain:check
-bun install --frozen-lockfile
-bun run dev
-```
+可在右侧栏顶部直接切换运行模式（配置保存在 `~/.dsh-webview-browser/config.json`，无需重启 Host）：
 
-打开终端给出的本机预览地址。预览里的中文、英文、浅色和深色切换都使用同一个设置页组件。预览服务从合成的示例数据开始，保存写入预览进程的内存。修改组件或样式会触发 Bun 浏览器 HMR。下面的命令让预览自动选择空闲端口。
+| 右侧栏模式 | 环境变量 `DSH_WEBVIEW_PROFILE_MODE` | 行为说明 |
+| --- | --- | --- |
+| `Chrome · 隔离`（默认） | `ephemeral` | 无头 Chrome 临时实例，关闭自动清空 Cookie / Storage，完全独立于日常 Chrome |
+| `Chrome · 持久目录` | `persistent` | 使用独立目录（默认 `~/.dsh-webview-browser/chrome-profile`）保留站点登录态与存储，不干扰日常 Chrome |
+| `Chrome · 共享 Chrome` | `attach` | 显式读取 `DevToolsActivePort` 连接日常 Chrome 并复用登录态，连接失败直接报错不静默回退 |
+| `WebKit · macOS` | `DSH_WEBVIEW_BACKEND=webkit` | macOS 原生 `WKWebView`（仅 macOS 可用） |
 
-```sh
-PREVIEW_PORT=0 bun run dev
-```
+> **macOS 使用「共享 Chrome」注意事项**：
+> 1. 先在日常 Chrome 打开 `chrome://inspect/#remote-debugging` 并开启远程调试；
+> 2. macOS 隐私保护会拦截宿主应用读取 `~/Library/Application Support/Google/Chrome/DevToolsActivePort`，需在 **系统设置 → 隐私与安全性 → 完全磁盘访问权限** 中添加宿主 App 并重启；
+> 3. 首次连接时需在 Chrome 中点击允许远程调试。
 
-## 检查、打包与安装
+### 3. 独立持久目录的「同步 Chrome」与「真实窗口」人工接管
 
-```sh
-bun run check
-bun run pack
-dsh plugin --profile YOUR_PROFILE add ./artifacts/dsh-example-settings-0.1.0.tgz --offline --ignore-scripts
-```
+- **同步 Chrome**：右侧栏支持将本机 Chrome 的 **站点存储（Local / Session Storage）、浏览历史、书签** 只读快照同步到 `~/.dsh-webview-browser/chrome-profile`（绝不复制已保存密码 `Login Data`，也不覆盖隔离目录已有 `Cookies`）。
+- **真实窗口接管**：右侧栏点 **「真实窗口」**，即可使用同一份隔离目录弹出有界面的独立 Chrome 窗口（无需手动开远程调试）。在窗口里完成验证或登录后，可选择：
+  - **接管该真窗口继续**：保持该真实 Chrome 窗口运行并让 Agent 直接接管操作（避开无头 403 / 反爬，模式保持 `Chrome · 持久目录` + `真窗口运行中`）；
+  - **关闭并切回无头**：优雅关闭真实窗口保存登录态，自动回到后台无头持久目录模式。
+  - *注：Google OAuth 等会检测远程调试参数的登录页面请直接使用「共享 Chrome」模式。*
 
-将 `YOUR_PROFILE` 换成用于验收的 profile，然后在该 profile 的 DSH Web 设置中打开「示例设置」。改名、切换状态并保存，再次打开设置页即可核对当前值。安装包包含 Node ESM 宿主入口和由 DSH 模块加载器运行的浏览器脚本。浏览器脚本使用宿主共享的 React 和 React DOM。
+### 4. 可选环境变量与诊断日志
 
-## 修改这个示例
+- `DSH_WEBVIEW_BACKEND`：`chrome`（默认）或 `webkit`（仅 macOS）
+- `DSH_WEBVIEW_PROFILE_MODE`：`ephemeral` | `persistent` | `attach`
+- `DSH_WEBVIEW_PROFILE_DIR`：`persistent` 模式下的 profile 目录路径
+- `DSH_WEBVIEW_CDP_URL`：`attach` 模式下显式指定 `ws://...` DevTools 地址
+- `DSH_WEBVIEW_CHROME_PATH`：显式指定 Chrome 可执行文件路径
+- `DSH_WEBVIEW_BUN_PATH`：显式指定 Bun 可执行文件路径
+- `DSH_WEBVIEW_CONFIG_PATH`：覆盖持久化配置文件路径（默认 `~/.dsh-webview-browser/config.json`）
+- `DSH_WEBVIEW_LOG_PATH`：诊断日志路径（默认 `~/.dsh-webview-browser/worker.log`，设为 `off` 可关闭）
 
-| 路径 | 职责 |
-| --- | --- |
-| `src/server/index.ts` | 在宿主 Connection 上注册受认证保护的设置路由，插件卸载时释放路由 |
-| `src/server/settings-handler.ts` | 校验设置写入并持有实例数据，供真实宿主和预览复用 |
-| `src/client/index.tsx` | 注册 DSH 设置页和中英文文案 |
-| `src/client/SettingsPanel.tsx` | 共用的设置组件，包含输入、开关和保存操作 |
-| `src/client/controls.tsx`、`src/client/styles.css` | shadcn 风格的本地 Base UI 封装，以及作用域内的 DSH 主题样式 |
-| `src/shared/settings.ts` | 插件身份、接口路径和数据校验 |
-| `preview/` | 本地 HTTP 服务、合成数据和预览外壳 |
-| `scripts/build.ts` | 构建生成 `dist/`、DSH 安装清单和 patch，并检查生产依赖边界 |
+## 本地开发与预览
 
-先在 `package.json` 修改 `name` 与 `version`。宿主入口名、设置页 ID、接口路径、安装 patch 和 tarball 名称从这个包名生成。更新 `assets/locale/` 和 `src/client/messages.ts` 里的名称和说明，再刷新锁文件。
+环境要求：Node.js `>= 24.9.0`、Bun `>= 1.4.4`（需内置 `Bun.WebView`）、DSH `>= 0.2.3-alpha.1`（React 19 宿主）。
 
 ```sh
 bun install
-bun run check
-bun run pack
+bun run toolchain:check
+
+# 合成模拟模式（快速预览 UI、主题与中英文切换）
+bun run dev
+
+# 真实 Bun.WebView 联调模式（无需启动完整 DSH 即可端到端体验）
+PREVIEW_REAL_WEBVIEW=1 bun run dev
 ```
 
-## 来源与许可
+## 检查、打包与安装到 DSH
 
-模板采用 MIT 许可，构建和预览工具来自 [dsh-plugin-dev](https://github.com/xiehaibin18/dsh-plugin-dev)。设置页和主题接入参考 [Decision Review](https://github.com/xiehaibin18/dsh-decision-review) 与 [Tool Explorer](https://github.com/6pofx/dsh-tool-explorer)。控件参考 [shadcn/ui](https://ui.shadcn.com/) 的 Base UI 组合方式。浏览器包的第三方许可见 `LICENSES.client`。
+```sh
+bun run check
+bun run pack
+dsh plugin --profile YOUR_PROFILE add ./artifacts/dsh-webview-browser-0.4.1.tgz --offline --ignore-scripts
+```
+
+安装并重启 Host 后，在右侧栏引导页或新建页中打开「WebView 实时预览」，即可在 Agent 调用浏览器工具时实时查看页面画面与操作记录。

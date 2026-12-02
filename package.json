@@ -1,15 +1,14 @@
 {
-  "name": "dsh-example-settings",
-  "version": "0.1.0",
+  "name": "dsh-webview-browser",
+  "version": "0.4.1",
   "private": true,
   "type": "module",
-  "description": "A minimal settings plugin for DeepSeek Harness.",
+  "description": "Persistent Bun.WebView browser plugin with live right-sidebar preview for DeepSeek Harness.",
   "license": "MIT",
-  "packageManager": "bun@1.4.3-canary.20261021.1",
   "engines": {
     "node": ">=24.9.0",
-    "bun": "1.4.4-canary.1",
-    "dsh": "0.2.2-rc.3"
+    "bun": ">=1.4.4",
+    "dsh": ">=0.2.3-alpha.1"
   },
   "scripts": {
     "toolchain:check": "bun --no-env-file scripts/check-toolchain.ts",
@@ -19,12 +18,14 @@
     "check": "bun run toolchain:check && bun check --no-script -p tsconfig.json && bun --no-env-file test --isolate && bun run build"
   },
   "devDependencies": {
-    "@base-ui/react": "1.9.0",
     "@types/bun": "1.4.4",
-    "@types/react": "18.3.31",
-    "@types/react-dom": "18.3.7",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@ui-sdk/core": "0.1.0-beta.17",
+    "@ui-sdk/react": "0.1.0-beta.17",
     "@xiehaibin18/dsh-plugin-dev": "github:xiehaibin18/dsh-plugin-dev#42580c49f7da2cb627b921eb5970055bbf4dab80",
-    "react": "18.3.1",
-    "react-dom": "18.3.1"
+    "effect": "4.0.0-beta.70",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   }
 }

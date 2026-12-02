@@ -27,32 +27,44 @@ const manifest = {
     bundle: { patch: './cordis.patch.yml' },
     client: {
       platform: 'web',
-      immediately: true,
-      inject: ['@deepseek-ai/dsh-client-locale', '@deepseek-ai/dsh-client-ui-settings'],
+      inject: [
+        '@deepseek-ai/dsh-client-locale',
+        '@deepseek-ai/dsh-client-ui-sidebar-right',
+        '@deepseek-ai/dsh-client-ui-session',
+      ],
     },
   },
 }
 
-async function bundle(target: 'server' | 'client') {
+type BundleTarget = 'server' | 'worker' | 'client'
+
+async function bundle(target: BundleTarget) {
   const client = target === 'client'
+  const worker = target === 'worker'
+  const entry = client ? 'src/client/index.tsx' : worker ? 'src/worker/webview-worker.ts' : 'src/server/index.ts'
   const bundled = join(staging, `${target}.js`)
   const metafile = join(staging, `${target}.json`)
-  execFileSync(process.execPath, [
-    '--no-env-file',
-    'build',
-    client ? 'src/client/index.tsx' : 'src/server/index.ts',
-    '--packages=bundle',
-    '--reject-unresolved',
-    '--sourcemap=none',
-    `--target=${client ? 'browser' : 'node'}`,
-    `--format=${client ? 'cjs' : 'esm'}`,
-    `--outfile=${bundled}`,
-    `--metafile=${metafile}`,
-    ...(client ? ['--production', ...HOST_CLIENT_MODULES.map((module) => `--external=${module}`)] : []),
-  ], { cwd: root, stdio: 'inherit' })
+  execFileSync(
+    process.execPath,
+    [
+      '--no-env-file',
+      'build',
+      entry,
+      '--packages=bundle',
+      '--reject-unresolved',
+      '--sourcemap=none',
+      `--target=${client ? 'browser' : 'node'}`,
+      `--format=${client ? 'cjs' : 'esm'}`,
+      `--outfile=${bundled}`,
+      `--metafile=${metafile}`,
+      ...(client ? ['--production', ...HOST_CLIENT_MODULES.map((module) => `--external=${module}`)] : []),
+    ],
+    { cwd: root, stdio: 'inherit' },
+  )
 
-  const metadata: { inputs: Record<string, unknown>; outputs: Record<string, unknown> } =
-    JSON.parse(await readFile(metafile, 'utf8'))
+  const metadata: { inputs: Record<string, unknown>; outputs: Record<string, unknown> } = JSON.parse(
+    await readFile(metafile, 'utf8'),
+  )
   if (Object.keys(metadata.outputs).length !== 1) throw new Error(`Expected one ${target} bundle`)
 
   for (const input of Object.keys(metadata.inputs)) {
@@ -65,13 +77,14 @@ async function bundle(target: 'server' | 'client') {
   }
 
   const source = await readFile(bundled, 'utf8')
-  assertRuntimeImports(source, target)
+  assertRuntimeImports(source, client ? 'client' : 'server')
   return source
 }
 
 try {
   await mkdir(output)
   const server = await bundle('server')
+  const worker = await bundle('worker')
   const client = await bundle('client')
   const classicClient = `window.__ModuleLoader__.load({
   id: ${JSON.stringify(name)},
@@ -84,9 +97,13 @@ ${client}
 });
 `
   await writeFile(join(output, 'index.js'), server)
+  await writeFile(join(output, 'worker.js'), worker)
   await writeFile(join(output, 'client.js'), classicClient)
   await writeFile(join(output, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`)
-  await writeFile(join(output, 'cordis.patch.yml'), `- insert:\n    - id: ${JSON.stringify(name)}\n      name: ${JSON.stringify(name)}\n`)
+  await writeFile(
+    join(output, 'cordis.patch.yml'),
+    `- insert:\n    - id: ${JSON.stringify(name)}\n      name: ${JSON.stringify(name)}\n`,
+  )
   await cp(join(root, 'assets/locale'), join(output, 'locale'), { recursive: true })
   for (const file of ['README.md', 'LICENSE', 'LICENSES.client']) {
     await copyFile(join(root, file), join(output, file))

@@ -1,15 +1,63 @@
 .preview-page {
-  width: min(100% - 32px, 560px);
+  width: min(100% - 32px, 540px);
   margin: 20px auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: CanvasText;
+  font: 12px system-ui, sans-serif;
 }
 
 .preview-controls {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
-  margin-block-end: 24px;
-  color: CanvasText;
-  font: 12px system-ui, sans-serif;
+  align-items: center;
+  gap: 10px 14px;
 }
 
-.preview-controls select { margin-inline-start: 6px; }
+.preview-controls select {
+  margin-inline-start: 6px;
+}
+
+.preview-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.preview-sim-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.preview-sim-bar input {
+  flex: 1 1 200px;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, CanvasText 20%, transparent);
+  background: Canvas;
+  color: CanvasText;
+  font: inherit;
+}
+
+.preview-sim-bar button {
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, CanvasText 20%, transparent);
+  background: color-mix(in srgb, CanvasText 6%, Canvas);
+  color: CanvasText;
+  font: inherit;
+  cursor: pointer;
+}
+
+.preview-sidebar-shell {
+  height: 680px;
+  border: 1px solid color-mix(in srgb, CanvasText 16%, transparent);
+  border-radius: 10px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}

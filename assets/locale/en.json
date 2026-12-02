@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Example settings",
-    "description": "A DSH settings plugin with local preview and packaging."
+    "title": "WebView Live Preview",
+    "description": "Persistent Host-managed Bun.WebView browser with agent tools and live right-sidebar screenshot preview."
   }
 }
